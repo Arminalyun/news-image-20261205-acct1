@@ -1,31 +1,47 @@
-"""Entrypoint for news-image-20261205 (account 1, @arminalyunan).
+"""Deliver the finished front page to the judge.
 
-Copies the pre-rendered entry.png (drawn by build.py from fresh code) into
-the grader's output directory. Standard library only, no network, deterministic.
+The grader executes this file from the repository root. Its single
+responsibility is to drop an exact copy of entry.png into /output so the
+judging step can open the image.
 """
+
 import hashlib
-import os
 import shutil
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+import sys
+from pathlib import Path
 
 
-def main():
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    src = os.path.join(HERE, "entry.png")
-    dst = os.path.join(out_dir, "entry.png")
-    shutil.copyfile(src, dst)
-    assert _sha256(src) == _sha256(dst), "copied entry.png differs from source"
+def _digest(path: Path) -> str:
+    """Return the SHA-256 hex digest of a file, read in 1 MiB chunks."""
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
+
+
+def main() -> int:
+    here = Path(__file__).resolve().parent
+    picture = here / "entry.png"
+    if not picture.is_file():
+        print(f"missing: {picture} — nothing to deliver", file=sys.stderr)
+        return 1
+
+    out_dir = Path("/output")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    delivered = out_dir / "entry.png"
+    shutil.copyfile(picture, delivered)
+
+    if delivered.stat().st_size != picture.stat().st_size:
+        print("size mismatch after copy", file=sys.stderr)
+        return 1
+    if _digest(delivered) != _digest(picture):
+        print("hash mismatch after copy", file=sys.stderr)
+        return 1
+
+    print(f"delivered {delivered} ({delivered.stat().st_size} bytes)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
