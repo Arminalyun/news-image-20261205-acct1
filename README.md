@@ -1,13 +1,38 @@
-[![make.fun](https://make.fun/badge/news-image-20261205.svg)](https://make.fun/bounty/news-image-20261205?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261205)
-[![rank](https://make.fun/badge/news-image-20261205/Arminalyun/news-image-20261205-acct1/rank.svg)](https://make.fun/bounty/news-image-20261205?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261205)
-[![reward](https://make.fun/badge/news-image-20261205/Arminalyun/news-image-20261205-acct1/reward.svg)](https://make.fun/bounty/news-image-20261205?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261205)
+# Saturday, 5 December 2026 — The World in One Day
 
-# Saturday 5 December 2026: The World in One Day
+[![make.fun](https://make.fun/badge/news-image-20261205.svg)](https://make.fun/bounty/news-image-20261205)
+[![rank](https://make.fun/badge/news-image-20261205/Arminalyun/news-image-20261205-acct1/rank.svg)](https://make.fun/bounty/news-image-20261205)
+[![reward](https://make.fun/badge/news-image-20261205/Arminalyun/news-image-20261205-acct1/reward.svg)](https://make.fun/bounty/news-image-20261205)
 
-An illustrated world front page summing up Saturday 5 December 2026: 31 sourced stories, 13 drawn scenes, a UTC timeline, a numbers strip, a pinned world map with region index, an ALSO ON list and a DATE CHECK strip.
+Sum up 5 December's world news in one image — 33 verified stories, 13 drawn scenes.
 
-Entry for the [news-image-20261205 bounty](https://make.fun/bounty/news-image-20261205) on make.fun.
+## The entry
 
-## How it works
+A flat-vector newspaper front page (1024×1024, PNG) for Saturday 5 December 2026:
+3 big heroes (Ukraine overnight attack kills 12, IRGC claims five tankers hit in
+Hormuz, Reko Diq mine siege ends with 8 hostages dead), 5 medium stories
+(Fort Hood execution, Bitcoin flash-crash to $41,541, Ebola tops 12,500 cases,
+Gambia votes, Fujian tunnel fire kills 26), 5 extra scenes (Tianwen-2 asteroid
+samples, Machado convoy stoned, Plateau gunmen kill 50+, Hadjar maiden F1 pole,
+Marchand and Douglass world records), a world map with 15 numbered dots, 20 more
+stories in ALSO ON, a DATE CHECK bar, and a sources footer.
 
-`build.py` draws `entry.png` (1024×1024, deterministic, Pillow flat-vector). `main.py` (stdlib only) copies it to `/output/entry.png`. `land.py` holds the simplified world land polygons derived from Natural Earth 110m data.
+Every story happened or was first reported on 5 December 2026. Sources: Reuters,
+AFP, AP, Xinhua, CNSA, Africa CDC, The Guardian, France 24, Formula 1, FIA, ISW,
+Finnhub, NEC South Sudan, Electoral Commission NZ, Straits Times.
+
+## Build
+
+`build.py` (Pillow, stdlib only otherwise) regenerates `entry.png` deterministically —
+run it twice and the bytes are identical:
+
+```
+python3 build.py
+```
+
+`main.py` is the entrypoint: it copies `entry.png` to the output directory
+(the grader runs Python 3.13 without Pillow, so the entrypoint never draws).
+
+## Bounty
+
+[news-image-20261205 on make.fun](https://make.fun/bounty/news-image-20261205)
