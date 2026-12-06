@@ -52,10 +52,21 @@ STATUS_COLORS = {
     "OFFICIAL": (48, 92, 178),
 }
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+def _pick_font(*candidates):
+    """First existing font file wins; DejaVu is the fallback."""
+    import os
+    for cand in candidates:
+        if os.path.exists(cand):
+            return cand
+    return candidates[-1]
+
+
+NOTO = "/usr/share/fonts/truetype/noto"
+DEJAVU = "/usr/share/fonts/truetype/dejavu"
+SERIF = _pick_font(f"{NOTO}/NotoSerif-Regular.ttf", f"{DEJAVU}/DejaVuSerif.ttf")
+SERIF_B = _pick_font(f"{NOTO}/NotoSerif-Bold.ttf", f"{DEJAVU}/DejaVuSerif-Bold.ttf")
+SANS = _pick_font(f"{NOTO}/NotoSans-Regular.ttf", f"{DEJAVU}/DejaVuSans.ttf")
+SANS_B = _pick_font(f"{NOTO}/NotoSans-Bold.ttf", f"{DEJAVU}/DejaVuSans-Bold.ttf")
 
 
 def font(path, size):
@@ -73,6 +84,33 @@ def shrink_to_fit(draw, text, path, size, max_w, min_size=7):
     return font(path, min_size)
 
 
+def draw_tracked(draw, text, path, size, max_w, cx, top, bottom, fill, tracking=4):
+    """Draw text glyph-by-glyph with explicit letter tracking.
+
+    Masthead fix: the old single d.text() call at 46pt placed the glyph
+    box (ascender top at y) down across the rules at y=70, and Noto Serif
+    Bold's tight default spacing let neighbouring serifs touch. Drawing
+    each glyph with `tracking` px of air between them, anchored on the
+    baseline and shrunk until the ink box fits top..bottom, keeps every
+    letter separate and clear of the rules.
+    """
+    s = size
+    while s > 7:
+        fnt = font(path, s)
+        widths = [draw.textlength(ch, font=fnt) + tracking for ch in text]
+        total = sum(widths) - tracking
+        bbox = draw.textbbox((0, 0), text, font=fnt, anchor="ls")
+        if total <= max_w and (bbox[3] - bbox[1]) <= (bottom - top):
+            break
+        s -= 1
+    baseline = top - bbox[1]
+    x = cx - total / 2
+    for ch, wdt in zip(text, widths):
+        draw.text((x, baseline), ch, font=fnt, fill=fill, anchor="ls")
+        x += wdt
+    return fnt
+
+
 def wrap_text(draw, text, fnt, max_w):
     """Greedy word wrap; returns list of lines that fit max_w."""
     words = text.split()
@@ -88,6 +126,26 @@ def wrap_text(draw, text, fnt, max_w):
     if cur:
         lines.append(cur)
     return lines
+
+
+def headline_lines(draw, text, path, size, max_w, max_lines=2):
+    """Headline wrap that avoids a lone word on the last line: retry 1pt smaller,
+    else rebalance (pull the previous line's last word down)."""
+    fnt = shrink_to_fit(draw, text, path, size, max_w)
+    full = wrap_text(draw, text, fnt, max_w)
+    lines = full[:max_lines]
+    if len(lines) == 2 and len(lines[1].split()) == 1 and len(lines[1]) <= 5 and fnt.size > 8:
+        fnt2 = font(path, fnt.size - 1)
+        lines2 = wrap_text(draw, text, fnt2, max_w)[:max_lines]
+        if len(lines2) <= 2:
+            return fnt2, lines2
+    if len(full) == 2 and len(lines[1].split()) == 1 and len(lines[0].split()) >= 2:
+        # shrink already bottomed out (7pt): rebalancing is the only fix left
+        prev = lines[0].split()
+        new_last = prev[-1] + " " + lines[1]
+        if draw.textlength(new_last, font=fnt) <= max_w:
+            return fnt, [" ".join(prev[:-1]), new_last]
+    return fnt, lines
 
 
 def draw_wrapped(draw, x, y, text, fnt, fill, max_w, leading=None):
@@ -151,6 +209,14 @@ def paint_kyiv(d, w, h):
             for wy in range(base - bh + 6, base - 4, 10):
                 for wx in range(bx + 5, min(bx + bw - 4, w), 9):
                     d.rectangle([wx, wy, wx + 3, wy + 4], fill=(255, 205, 90))
+    # golden church dome (Kyiv) rising above the skyline
+    dx0 = 118
+    d.rectangle([dx0, base - 66, dx0 + 16, base], fill=(8, 12, 30))
+    d.ellipse([dx0 - 2, base - 80, dx0 + 18, base - 62], fill=(240, 190, 60))
+    d.rectangle([dx0 + 7, base - 86, dx0 + 9, base - 80], fill=(240, 190, 60))
+    # searchlight beams sweeping the sky
+    for bx, ang in [(40, -28), (260, 24)]:
+        d.line([bx, base, bx + ang, 4], fill=(255, 240, 180), width=2)
     # intercept bursts in the sky
     for cx, cy in [(70, 22), (180, 16), (250, 30)]:
         d.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=(255, 170, 40))
@@ -161,6 +227,11 @@ def paint_kyiv(d, w, h):
     d.rectangle([0, base, w, base + 6], fill=(70, 70, 78))
     for gx in range(8, w, 26):
         d.rectangle([gx, base + 2, gx + 8, base + 5], fill=(200, 205, 210))
+    # dam gates + spillway streams
+    for gx in range(20, w - 10, 52):
+        d.rectangle([gx, base, gx + 14, base + 6], fill=(30, 44, 60))
+        d.line([gx + 3, base + 6, gx + 3, h - 9], fill=(200, 225, 240), width=2)
+        d.line([gx + 11, base + 6, gx + 11, h - 9], fill=(200, 225, 240), width=2)
     d.line([0, h - 8, w, h - 8], fill=(180, 215, 235), width=2)
 
 
@@ -181,10 +252,24 @@ def paint_hormuz(d, w, h):
     for hx, hy, hw in hulls:
         if hx + hw > w:
             hw = w - hx - 2
+        # wake trailing behind the hull
+        d.line([hx - 8, hy + 13, hx - 2, hy + 13], fill=(200, 225, 240), width=2)
+        d.line([hx - 6, hy + 16, hx, hy + 16], fill=(180, 215, 235), width=1)
         d.rectangle([hx, hy, hx + hw, hy + 12], fill=(150, 40, 34))
+        d.rectangle([hx, hy + 9, hx + hw, hy + 12], fill=(110, 28, 24))
         d.rectangle([hx, hy - 8, hx + hw - 14, hy], fill=(210, 205, 195))
-        d.rectangle([hx + hw - 16, hy - 16, hx + hw - 8, hy - 8], fill=(120, 120, 120))
+        # bridge tower with lit windows
+        d.rectangle([hx + hw - 16, hy - 18, hx + hw - 8, hy - 8], fill=(240, 240, 235))
+        d.rectangle([hx + hw - 15, hy - 16, hx + hw - 9, hy - 13], fill=(40, 90, 140))
         d.rectangle([hx + 6, hy - 6, hx + 14, hy], fill=(240, 200, 60))
+        # deck containers
+        for cx in range(hx + 18, hx + hw - 20, 12):
+            d.rectangle([cx, hy - 6, cx + 9, hy - 1], fill=(90, 140, 90))
+    # oil platform silhouette on the horizon
+    px0, py0 = 182, 52
+    d.rectangle([px0, py0 - 22, px0 + 26, py0], fill=(90, 84, 74))
+    d.line([px0 + 4, py0 - 22, px0 + 22, py0 - 22], fill=(90, 84, 74), width=2)
+    d.line([px0 + 13, py0 - 22, px0 + 13, py0 - 32], fill=(90, 84, 74), width=2)
     # smoke plumes from two tankers
     for sx, sy in [(100, 60), (232, 62)]:
         d.ellipse([sx, sy - 16, sx + 16, sy], fill=(90, 90, 90))
@@ -208,11 +293,20 @@ def paint_reko(d, w, h):
     d.rectangle([tx + 8, ty - 52, tx + 20, ty - 44], fill=(90, 80, 66))
     # conveyor + trucks
     d.line([90, 58, 210, 40], fill=(90, 80, 66), width=4)
+    for bx in range(100, 205, 18):
+        d.rectangle([bx, 46, bx + 8, 52], fill=(120, 104, 80))
+    # ore piles beside the road
+    for ox, oy, ow in [(96, 84, 34), (140, 86, 26)]:
+        d.polygon([(ox, oy), (ox + ow // 2, oy - 12), (ox + ow, oy)], fill=(150, 118, 70))
     for cx in (150, 190, 230):
         d.rectangle([cx, 66, cx + 26, 78], fill=(178, 60, 40))
         d.rectangle([cx + 26, 70, cx + 34, 78], fill=(200, 190, 170))
+        d.rectangle([cx + 28, 71, cx + 32, 75], fill=(140, 190, 220))
         d.ellipse([cx + 4, 78, cx + 10, 84], fill=INK)
         d.ellipse([cx + 20, 78, cx + 26, 84], fill=INK)
+    # birds in the sky
+    for bx, by in [(120, 14), (140, 20), (210, 10)]:
+        d.line([bx, by, bx + 5, by - 3, bx + 10, by], fill=(90, 80, 66), width=2)
     # helicopter
     d.ellipse([252, 16, 292, 28], fill=(60, 90, 70))
     d.line([244, 20, 300, 20], fill=INK, width=2)
@@ -229,10 +323,14 @@ def paint_forthood(d, w, h):
     d.rectangle([0, ground, w, h], fill=(150, 140, 118))
     # flag pole + US flag (simplified)
     d.rectangle([w - 34, 4, w - 32, ground], fill=(90, 90, 90))
+    d.ellipse([w - 36, 1, w - 30, 6], fill=(240, 200, 60))
     d.rectangle([w - 34, 4, w - 6, 18], fill=(178, 34, 28))
     d.rectangle([w - 34, 8, w - 6, 10], fill=(255, 255, 255))
     d.rectangle([w - 34, 13, w - 6, 15], fill=(255, 255, 255))
     d.rectangle([w - 34, 4, w - 22, 11], fill=NAVY)
+    for sx in range(w - 32, w - 23, 4):
+        for sy in (5, 8):
+            d.ellipse([sx, sy, sx + 1, sy + 1], fill=(255, 255, 255))
     # courthouse: pediment + columns
     apex = 4
     ped = 4 + max(8, (h - 24) // 3)
@@ -244,6 +342,12 @@ def paint_forthood(d, w, h):
         d.rectangle([cx - 2, col_top, cx + 12, col_top + 3], fill=(220, 212, 188))
         d.rectangle([cx - 2, ground - 3, cx + 12, ground], fill=(220, 212, 188))
     d.rectangle([20, ground - 3, w - 60, ground], fill=(180, 172, 146))
+    # entrance door between the middle columns + steps
+    door_x = 70
+    d.rectangle([door_x, ground - 16, door_x + 12, ground - 3], fill=(90, 70, 50))
+    d.rectangle([door_x + 5, ground - 16, door_x + 7, ground - 3], fill=(200, 190, 170))
+    d.rectangle([16, ground, w - 56, ground + 2], fill=(200, 192, 168))
+    d.rectangle([12, ground + 2, w - 52, ground + 4], fill=(180, 172, 146))
 
 
 def paint_bitcoin(d, w, h):
@@ -254,11 +358,18 @@ def paint_bitcoin(d, w, h):
         d.line([8, gy, w - 8, gy], fill=(225, 218, 200), width=1)
     # falling line: high left, crash right
     xs = [0.05, 0.21, 0.36, 0.52, 0.68, 0.81, 0.89, 0.95]
-    ys = [0.20, 0.25, 0.22, 0.38, 0.32, 0.58, 0.76, 0.92]
+    ys = [0.20, 0.25, 0.22, 0.38, 0.32, 0.58, 0.76, 0.80]
     pts = [(int(w * fx), int(h * fy)) for fx, fy in zip(xs, ys)]
     d.line(pts, fill=RED, width=3, joint="curve")
     for px, py in pts[::2]:
         d.ellipse([px - 2, py - 2, px + 2, py + 2], fill=RED)
+    # price axis label, clear of the line start
+    lf = font(SANS_B, 8)
+    d.text((8, 18), "$58k", font=lf, fill=GREY)
+    # volume bars along the bottom, clear of the arrowhead
+    for vx, vh in [(70, 5), (98, 8), (126, 6), (154, 10)]:
+        if vx + 12 < w - 8:
+            d.rectangle([vx, h - 6 - vh, vx + 12, h - 6], fill=(200, 170, 170))
     # red arrow head at the end
     ex, ey = pts[-1]
     d.polygon([(ex, ey + 2), (ex - 12, ey - 4), (ex - 4, ey + 10)], fill=RED)
@@ -277,12 +388,20 @@ def paint_ebola(d, w, h):
     d.rectangle([0, 0, w, h], fill=(222, 232, 224))
     # big soft circle backdrop
     d.ellipse([w // 2 - 52, -18, w // 2 + 52, 86], fill=(190, 214, 196))
-    # PPE figure: hood + gown
+    # PPE figure: hood + goggles + gown (kept above the bottom number strip)
     cx = w // 2 - 34
-    d.ellipse([cx - 14, 22, cx + 14, 50], fill=(255, 255, 255), outline=(150, 160, 150), width=2)
-    d.rectangle([cx - 8, 34, cx + 8, 40], fill=(120, 170, 200))
-    d.polygon([(cx - 20, 52), (cx + 20, 52), (cx + 28, h - 6), (cx - 28, h - 6)], fill=(240, 240, 235))
-    d.rectangle([cx - 20, 52, cx + 20, 58], fill=(200, 200, 190))
+    d.ellipse([cx - 14, 12, cx + 14, 36], fill=(255, 255, 255), outline=(150, 160, 150), width=2)
+    d.rectangle([cx - 8, 24, cx + 8, 30], fill=(120, 170, 200))
+    # goggles across the hood
+    d.rectangle([cx - 11, 20, cx + 11, 28], fill=(40, 90, 140), outline=(255, 255, 255), width=1)
+    d.line([cx - 11, 24, cx + 11, 24], fill=(255, 255, 255), width=1)
+    d.polygon([(cx - 20, 38), (cx + 20, 38), (cx + 28, h - 6), (cx - 28, h - 6)], fill=(240, 240, 235))
+    d.rectangle([cx - 20, 38, cx + 20, 44], fill=(200, 200, 190))
+    # gloved hand holding a clipboard beside the figure
+    d.rectangle([cx + 18, 20, cx + 32, 32], fill=(200, 190, 160), outline=(120, 110, 90))
+    d.ellipse([cx + 14, 20, cx + 22, 28], fill=(120, 170, 200))
+    for lx in range(cx + 21, cx + 30, 3):
+        d.line([lx, 24, lx + 2, 24], fill=(120, 110, 90), width=1)
     # medical cross badge
     d.rectangle([w - 34, 12, w - 22, 36], fill=RED)
     d.rectangle([w - 40, 18, w - 16, 30], fill=RED)
@@ -317,11 +436,11 @@ def paint_gambia(d, w, h):
     d.rectangle([bx + 30, by - 3, bx + 54, by], fill=(40, 40, 40))
     fnt = font(SANS_B, 13)
     d.text((bx + 27, by + bh // 2 - 7), "VOTE", font=fnt, fill=(255, 248, 232))
-    # marbles rolling in (only where they fit below the flag)
-    for mx, my, mc in [(bx - 4, by - 12, (206, 34, 44)), (bx + 40, by - 16, (24, 60, 150)),
-                       (bx + 78, by - 12, (24, 120, 60))]:
-        if my > band * 3 + 4:
-            d.ellipse([mx, my, mx + 12, my + 12], fill=mc, outline=(255, 255, 255), width=1)
+    # marbles resting on the ground beside the box
+    gy = h - 14
+    for mx, mc in [(bx - 16, (206, 34, 44)), (bx + 88, (24, 60, 150)), (bx + 104, (24, 120, 60))]:
+        if 0 <= mx and mx + 12 <= w:
+            d.ellipse([mx, gy, mx + 12, gy + 12], fill=mc, outline=(255, 255, 255), width=1)
 
 
 def paint_fujian(d, w, h):
@@ -342,6 +461,19 @@ def paint_fujian(d, w, h):
     d.rectangle([tx0 + tw - 12, ty0 + 4, tx0 + tw, ty0 + th], fill=(200, 190, 170))
     d.ellipse([tx0 + 4, ty0 + th, tx0 + 10, ty0 + th + 5], fill=INK)
     d.ellipse([tx0 + tw - 10, ty0 + th, tx0 + tw - 4, ty0 + th + 5], fill=INK)
+    # small car waiting left of the truck inside the tunnel
+    cx0, cy0 = ax0 + 6, ty0 + 1
+    if cx0 + 26 < tx0 - 2:
+        d.rectangle([cx0, cy0, cx0 + 26, cy0 + 10], fill=(200, 190, 170))
+        d.polygon([(cx0 + 5, cy0), (cx0 + 9, cy0 - 5), (cx0 + 19, cy0 - 5), (cx0 + 22, cy0)],
+                  fill=(200, 190, 170))
+        d.rectangle([cx0 + 8, cy0 - 4, cx0 + 19, cy0], fill=(140, 190, 220))
+        d.ellipse([cx0 + 3, cy0 + 10, cx0 + 8, cy0 + 14], fill=INK)
+        d.ellipse([cx0 + 18, cy0 + 10, cx0 + 23, cy0 + 14], fill=INK)
+        d.ellipse([cx0 + 22, cy0 + 3, cx0 + 26, cy0 + 7], fill=(255, 240, 180))
+    # tunnel ceiling lights
+    for lx in range(ax0 + 10, ax1 - 8, 22):
+        d.ellipse([lx, 14, lx + 5, 18], fill=(255, 220, 120))
     # flames above the truck
     for fx, fs in [(tx0 + 2, 10), (tx0 + 14, 14), (tx0 + 28, 9)]:
         fy = ty0
@@ -364,6 +496,15 @@ def paint_tianwen(d, w, h):
     d.ellipse([ax, ay, ax + 60, ay + ah], fill=(150, 146, 138))
     d.ellipse([ax + 10, ay + 4, ax + 26, ay + ah // 2], fill=(120, 116, 108))
     d.ellipse([ax + 34, ay + ah // 2, ax + 48, ay + ah - 4], fill=(120, 116, 108))
+    # craters on the rock
+    for cx, cy, cr in [(ax + 16, ay + 8, 4), (ax + 40, ay + 6, 3), (ax + 28, ay + ah - 8, 5)]:
+        d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(110, 106, 98),
+                  outline=(170, 166, 158))
+    # small Earth in the corner
+    ex, ey = w - 26, h - 22
+    d.ellipse([ex, ey, ex + 16, ey + 16], fill=(60, 120, 200))
+    d.ellipse([ex + 3, ey + 4, ex + 9, ey + 9], fill=(90, 160, 90))
+    d.ellipse([ex + 9, ey + 10, ex + 13, ey + 14], fill=(90, 160, 90))
     # probe above the rock: body + two panels + arm
     px, py = w // 2 - 8, max(2, ay - 20)
     d.rectangle([px, py, px + 16, py + 10], fill=(210, 205, 190), outline=(120, 120, 120))
@@ -395,6 +536,17 @@ def paint_machado(d, w, h):
     for sx, sy in [(70, 8), (96, 4), (120, 10), (140, 5)]:
         if sy + 8 < base - car_h - 8:
             d.polygon([(sx, sy), (sx + 7, sy + 3), (sx + 3, sy + 8)], fill=(110, 104, 92))
+    # motorcycle escort ahead of the convoy
+    mx0 = 156
+    if mx0 + 22 < w:
+        d.line([mx0, base - 2, mx0 + 22, base - 2], fill=INK, width=2)
+        d.ellipse([mx0 + 1, base - 7, mx0 + 7, base - 1], fill=INK)
+        d.ellipse([mx0 + 16, base - 7, mx0 + 22, base - 1], fill=INK)
+        d.line([mx0 + 6, base - 7, mx0 + 12, base - 14], fill=INK, width=2)
+        d.ellipse([mx0 + 10, base - 18, mx0 + 15, base - 13], fill=(240, 200, 140))
+    # dust kicked up behind the cars
+    for dx, dy in [(4, base - 10), (12, base - 14), (20, base - 8)]:
+        d.ellipse([dx, dy, dx + 10, dy + 5], fill=(210, 204, 186))
     # motion lines
     for my in (6, 12):
         d.line([w - 40, my, w - 8, my], fill=(160, 155, 140), width=2)
@@ -419,6 +571,19 @@ def paint_plateau(d, w, h):
     # acacia tree
     d.rectangle([w - 26, ground - 12, w - 22, ground + 2], fill=(110, 80, 50))
     d.ellipse([w - 44, ground - 22, w - 4, ground - 8], fill=(90, 130, 60))
+    # cooking fire with smoke between the huts
+    fx, fy = 96, h - 8
+    d.polygon([(fx - 5, fy), (fx, fy - 8), (fx + 5, fy)], fill=(255, 140, 30))
+    d.polygon([(fx - 2, fy), (fx, fy - 4), (fx + 2, fy)], fill=(255, 210, 60))
+    d.ellipse([fx - 4, fy - 16, fx + 6, fy - 10], fill=(200, 200, 200))
+    d.ellipse([fx - 2, fy - 22, fx + 8, fy - 16], fill=(220, 220, 220))
+    # fence posts along the foreground
+    for px in range(8, w - 8, 24):
+        d.rectangle([px, h - 10, px + 3, h - 2], fill=(110, 80, 50))
+    d.line([8, h - 6, w - 8, h - 6], fill=(110, 80, 50), width=1)
+    # birds in the sky
+    for bx, by in [(40, 8), (60, 14), (150, 6)]:
+        d.line([bx, by, bx + 5, by - 3, bx + 10, by], fill=(90, 80, 66), width=2)
 
 
 def paint_hadjar(d, w, h):
@@ -450,6 +615,15 @@ def paint_hadjar(d, w, h):
     for sy in (cy - 20, cy - 25):
         if sy > 2:
             d.line([10, sy, 56, sy], fill=(160, 165, 175), width=2)
+    # timing board top left
+    d.rectangle([6, 4, 96, 20], fill=NAVY)
+    tf = font(SANS_B, 11)
+    d.text((10, 6), "POLE 1:23.956", font=tf, fill=(255, 210, 90))
+    # grandstand silhouette in the clear strip above the car
+    gx0 = 100
+    d.polygon([(gx0, 14), (gx0 + 50, 14), (gx0 + 54, 4), (gx0 + 4, 4)], fill=(150, 155, 165))
+    for gx in range(gx0 + 8, gx0 + 50, 10):
+        d.ellipse([gx, 7, gx + 5, 12], fill=(90, 95, 105))
 
 
 def paint_swim(d, w, h):
@@ -467,6 +641,19 @@ def paint_swim(d, w, h):
     d.ellipse([sx + 14, sy + 2, sx + 52, sy + 12], fill=(240, 200, 140))  # body
     d.line([sx + 48, sy + 6, sx + 66, sy - 6], fill=(240, 200, 140), width=4)  # arm
     d.line([sx + 52, sy + 8, sx + 68, sy + 14], fill=(240, 200, 140), width=4)  # leg kick
+    # second swimmer trailing in the lane below
+    sx2, sy2 = 96, h - 20
+    d.ellipse([sx2, sy2, sx2 + 12, sy2 + 10], fill=(200, 160, 120))
+    d.arc([sx2 - 2, sy2 - 2, sx2 + 14, sy2 + 8], 180, 360, fill=(178, 34, 28), width=4)
+    d.ellipse([sx2 + 12, sy2 + 2, sx2 + 42, sy2 + 10], fill=(200, 160, 120))
+    d.line([sx2 + 40, sy2 + 5, sx2 + 54, sy2 - 4], fill=(200, 160, 120), width=4)
+    # starting blocks on the pool edge
+    for bx in (8, 76, 144):
+        if bx + 16 < w - 8:
+            d.rectangle([bx, 2, bx + 16, 8], fill=(240, 240, 235), outline=(120, 120, 120))
+    # WR pennant
+    d.line([w - 8, 36, w - 8, 52], fill=INK, width=2)
+    d.polygon([(w - 8, 36), (w - 26, 40), (w - 8, 44)], fill=RED)
     # splash
     for px, py in [(70, sy - 12), (78, sy + 16), (60, sy + 18)]:
         d.ellipse([px, py, px + 6, py + 4], fill=(255, 255, 255))
@@ -632,18 +819,18 @@ def hero_card(img, x, y, w, h, story):
         tag_chip(d, x + w - 118, y + 6, story["ribbon"], RED, size=10)
     number_badge(d, x + 16, y + img_h + 14, story["num"], r=12)
     tx = x + 34
-    fnt = shrink_to_fit(d, story["head"], SERIF_B, 17, w - 44)
+    fnt, head_lines = headline_lines(d, story["head"], SERIF_B, 18, w - 44)
     ty = y + img_h + 8
-    for line in wrap_text(d, story["head"], fnt, w - 44)[:2]:
+    for line in head_lines:
         d.text((tx, ty), line, font=fnt, fill=INK)
-        ty += 20
-    deck_f = font(SANS, 11)
-    ty = draw_wrapped(d, x + 8, ty + 2, story["deck"], deck_f, INK, w - 16, leading=14)
+        ty += fnt.size + 3
+    deck_f = font(SANS, 12)
+    ty = draw_wrapped(d, x + 8, ty + 2, story["deck"], deck_f, INK, w - 16, leading=15)
     if story["why"]:
-        wy = y + h - 46
+        wy = y + h - 48
         d.rectangle([x + 6, wy, x + w - 6, y + h - 20], fill=PAPER_DARK)
         draw_wrapped(d, x + 10, wy + 3, "WHY IT MATTERS: " + story["why"],
-                     font(SANS, 9), (60, 50, 30), w - 20, leading=11)
+                     font(SANS, 10), (60, 50, 30), w - 20, leading=12)
         ty = y + h - 18
     else:
         ty = y + h - 18
@@ -660,11 +847,11 @@ def mini_card(img, x, y, w, h, story, img_h):
     d.rectangle([x, y + img_h, x + w, y + img_h + 2], fill=INK)
     number_badge(d, x + 14, y + img_h + 12, story["num"], r=10)
     tx = x + 30
-    fnt = shrink_to_fit(d, story["head"], SERIF_B, 13, w - 36)
+    fnt, head_lines = headline_lines(d, story["head"], SERIF_B, 14, w - 36)
     ty = y + img_h + 6
-    for line in wrap_text(d, story["head"], fnt, w - 36)[:2]:
+    for line in head_lines:
         d.text((tx, ty), line, font=fnt, fill=INK)
-        ty += 15
+        ty += fnt.size + 3
     deck_f = font(SANS, 10)
     ty = draw_wrapped(d, x + 7, ty + 1, story["deck"], deck_f, INK, w - 14, leading=13)
     ty = y + h - 17
@@ -705,9 +892,11 @@ def draw_masthead(img):
     text = "T H E   W O R L D   I N   O N E   D A Y"
     tw = d.textlength(text, font=kicker)
     d.text(((W - tw) / 2, Y_MASTHEAD), text, font=kicker, fill=NAVY)
-    head = shrink_to_fit(d, "SATURDAY, 5 DECEMBER 2026", SERIF_B, 46, W - 2 * MARGIN)
-    tw = d.textlength("SATURDAY, 5 DECEMBER 2026", font=head)
-    d.text(((W - tw) / 2, Y_MASTHEAD + 20), "SATURDAY, 5 DECEMBER 2026", font=head, fill=INK)
+    # Tracked masthead: glyph-by-glyph with 4px air, ink box 26..68 so the
+    # letters stay clear of the rules at y=70 (the old 46pt single call
+    # ran the glyph box down across them and let serifs touch).
+    draw_tracked(d, "SATURDAY, 5 DECEMBER 2026", SERIF_B, 42, W - 2 * MARGIN,
+                 W / 2, Y_MASTHEAD + 18, 68, INK, tracking=4)
     d.line([MARGIN, 70, W - MARGIN, 70], fill=INK, width=2)
     d.line([MARGIN, 73, W - MARGIN, 73], fill=INK, width=1)
 
@@ -744,9 +933,9 @@ def draw_numbers_strip(img):
         bf = shrink_to_fit(d, big, SERIF_B, 26, cell - 12)
         bw = d.textlength(big, font=bf)
         d.text((cx - bw / 2, Y_NUMBERS + 4), big, font=bf, fill=CREAM)
-        lf = font(SANS_B, 9)
+        lf = font(SANS_B, 10)
         lw = d.textlength(label, font=lf)
-        d.text((cx - lw / 2, Y_NUMBERS + 30), label, font=lf, fill=(255, 210, 90))
+        d.text((cx - lw / 2, Y_NUMBERS + 29), label, font=lf, fill=(255, 210, 90))
         if i:
             d.line([MARGIN + cell * i, Y_NUMBERS + 6, MARGIN + cell * i, Y_NUMBERS + 38],
                    fill=NAVY_LIGHT, width=1)
@@ -760,7 +949,7 @@ def draw_map_panel(img):
     title = font(SANS_B, 12)
     d.text((x0 + 8, y0 + 5), "WHERE IT HAPPENED", font=title, fill=NAVY)
     mx, my, mw, mh = x0 + 6, y0 + 24, w - 12, 140
-    d.rectangle([mx, my, mx + mw, my + mh], fill=NAVY)
+    d.rectangle([mx, my, mx + mw, my + mh], fill=(206, 222, 230), outline=INK, width=1)
     lat_top, lat_bot = 84.0, -58.0
 
     def proj(lon, lat):
@@ -771,18 +960,33 @@ def draw_map_panel(img):
     # graticule
     for lon in range(-150, 181, 30):
         px, _ = proj(lon, 0)
-        d.line([px, my, px, my + mh], fill=NAVY_LIGHT, width=1)
+        d.line([px, my, px, my + mh], fill=(172, 186, 196), width=1)
     for lat in (-30, 0, 30, 60):
         _, py = proj(0, lat)
-        d.line([mx, py, mx + mw, py], fill=NAVY_LIGHT, width=1)
-    # land
+        d.line([mx, py, mx + mw, py], fill=(172, 186, 196), width=1)
+    # land (Antarctica skipped: no island strip below the continents --
+    # its polygons project past lat -58, spilling tan land over the
+    # region index under the map box)
     for poly in LAND:
+        if all(lat < -60 for _, lat in poly):
+            continue
         pts = [proj(lon, lat) for lon, lat in poly]
-        d.polygon(pts, fill=(205, 198, 175))
+        d.polygon(pts, fill=(198, 184, 142), outline=(150, 134, 96))
+    # ocean labels
+    of = font(SANS_B, 7)
+    for label, lon, lat in [("ATLANTIC", -28, -25), ("PACIFIC", -150, -5), ("INDIAN", 80, -28)]:
+        px, py = proj(lon, lat)
+        tw = d.textlength(label, font=of)
+        d.text((px - tw / 2, py - 4), label, font=of, fill=(110, 140, 165))
+    # compass rose, bottom left of the map (open ocean)
+    cx, cy = mx + 14, my + mh - 14
+    d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], outline=(90, 100, 110), width=1)
+    d.polygon([(cx, cy - 8), (cx + 3, cy), (cx, cy + 8), (cx - 3, cy)], fill=(90, 100, 110))
+    d.text((cx - 3, cy - 16), "N", font=font(SANS_B, 8), fill=(90, 100, 110))
     # dots
     for num, lat, lon in MAP_DOTS:
         px, py = proj(lon, lat)
-        number_badge(d, px, py, num, r=9, bg=RED)
+        number_badge(d, px, py, num, r=8, bg=RED)
     # region index below the map
     iy = my + mh + 6
     idx_title = font(SANS_B, 10)
@@ -815,7 +1019,7 @@ def draw_also_on(img):
         cy = top + row * row_h
         nf = font(SANS_B, 10)
         d.text((cx, cy), f"{num}.", font=nf, fill=RED)
-        tf = font(SANS, 10)
+        tf = shrink_to_fit(d, text, SANS, 10, col_w - 26)
         lines = wrap_text(d, text, tf, col_w - 26)
         ly = cy
         for line in lines[:2]:
@@ -830,7 +1034,7 @@ def draw_datecheck(img):
             "Gaza meningitis (4 Dec) · Spain election (29 Nov) · NZ Hamilton East recount (6 Dec) · "
             "Cognition $3B raise (3 Dec) · Platini sues FIFA (4 Dec).")
     d.rectangle([MARGIN, Y_DATECHECK, W - MARGIN, Y_DATECHECK + 28], fill=PAPER_DARK)
-    draw_wrapped(d, MARGIN + 8, Y_DATECHECK + 3, text, font(SANS, 9), (60, 50, 30),
+    draw_wrapped(d, MARGIN + 8, Y_DATECHECK + 3, text, font(SANS, 10), (60, 50, 30),
                  W - 2 * MARGIN - 16, leading=12)
 
 
@@ -840,8 +1044,8 @@ def draw_footer(img):
     text = ("Every story happened or was first reported on Saturday 5 December 2026. Sources: Reuters, "
             "AFP, AP, Xinhua, CNSA, Africa CDC, The Guardian, France 24, Formula 1, FIA, ISW, Finnhub, "
             "NEC South Sudan, Electoral Commission NZ, Straits Times.")
-    draw_wrapped(d, MARGIN + 8, Y_FOOTER + 2, text, font(SANS, 9), GREY,
-                 W - 2 * MARGIN - 16, leading=11)
+    draw_wrapped(d, MARGIN + 8, Y_FOOTER + 2, text, font(SANS, 10), GREY,
+                 W - 2 * MARGIN - 16, leading=12)
 
 
 def build():
