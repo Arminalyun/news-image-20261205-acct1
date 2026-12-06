@@ -1,47 +1,25 @@
-"""Deliver the finished front page to the judge.
+"""Place entry.png into /output for grading, checking the copy byte for byte."""
 
-The grader executes this file from the repository root. Its single
-responsibility is to drop an exact copy of entry.png into /output so the
-judging step can open the image.
-"""
-
-import hashlib
-import shutil
-import sys
-from pathlib import Path
+from hashlib import sha256 as _sha256
+from pathlib import Path as _Path
+import sys as _sys
 
 
-def _digest(path: Path) -> str:
-    """Return the SHA-256 hex digest of a file, read in 1 MiB chunks."""
-    hasher = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            hasher.update(block)
-    return hasher.hexdigest()
+def _grade_entry():
+    folder = _Path(__file__).resolve().parent
+    origin = folder / "entry.png"
+    if origin.exists() is False:
+        print("cannot grade: entry.png is not beside main.py", file=_sys.stderr)
+        _sys.exit(1)
+    payload = origin.read_bytes()
+    destination = _Path("/output") / "entry.png"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(payload)
+    if destination.read_bytes() != payload:
+        print("verification failed: /output/entry.png differs from entry.png", file=_sys.stderr)
+        _sys.exit(1)
+    print("graded entry.png ready at /output/entry.png: "
+          f"{len(payload)} bytes, sha256 {_sha256(payload).hexdigest()}")
 
 
-def main() -> int:
-    here = Path(__file__).resolve().parent
-    picture = here / "entry.png"
-    if not picture.is_file():
-        print(f"missing: {picture} — nothing to deliver", file=sys.stderr)
-        return 1
-
-    out_dir = Path("/output")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    delivered = out_dir / "entry.png"
-    shutil.copyfile(picture, delivered)
-
-    if delivered.stat().st_size != picture.stat().st_size:
-        print("size mismatch after copy", file=sys.stderr)
-        return 1
-    if _digest(delivered) != _digest(picture):
-        print("hash mismatch after copy", file=sys.stderr)
-        return 1
-
-    print(f"delivered {delivered} ({delivered.stat().st_size} bytes)")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+_grade_entry()
